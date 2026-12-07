@@ -52,10 +52,33 @@ def options(s, cfg):
 
 def enabled(s,k): return str(s.get(k,'true')).lower()=='true'
 
+def event_info(s):
+    """Discovery and autoregistration are observations, not trigger problems."""
+    source=s.get('eventsource','')
+    if source not in ('1','2'): return None
+    def value(key):
+        v=s.get(key,'').strip()
+        return '' if not v or v in ('*UNKNOWN*','UNKNOWN','-') or re.fullmatch(r'\{[^{}]+\}',v) else v[:500]
+    if source=='1':
+        fields=[('IP','ip'),('DNS','dns'),('Статус устройства','device_status'),('Время в статусе','device_uptime'),('Сервис','service'),('Порт','port'),('Статус сервиса','service_status'),('Время сервиса в статусе','service_uptime'),('Правило обнаружения','rule')]
+        if s.get('eventobject')=='1': fields=fields[:4]+fields[8:]
+        status=value('service_status') if s.get('eventobject')=='2' else value('device_status')
+        title='Сетевое обнаружение'; label='DISCOVERY'; accent=TEAL; tag='#discovery'
+        if status=='DOWN': accent=DOWN
+        elif status=='UP': accent=UP
+    else:
+        fields=[('Узел','host'),('IP','ip'),('Порт агента','port'),('Метаданные','metadata')]
+        title='Авторегистрация агента'; label='AUTOREGISTRATION'; accent=VIOLET; tag='#autoregistration'
+    fields += [('Прокси','proxy'),('Действие','action'),('Дата','date'),('Время','time'),('ID события','eventid')]
+    return {'title':title,'label':label,'accent':accent,'tag':tag,'rows':[(n,value(k)) for n,k in fields if value(k)]}
+
 def links(s,cfg,period):
     base=cfg.get('frontend_url',cfg['zabbix_url']).rstrip('/')+'/'
     def u(page,params): return base+page+'?'+urllib.parse.urlencode(params)
     out=[]
+    if s.get('eventsource')=='1': return [('Результаты обнаружения',u('zabbix.php',{'action':'discovery.view'}))]
+    if s.get('eventsource')=='2':
+        return [('Поиск узла',u('zabbix.php',{'action':'search','search':s['host']}))] if s.get('host') and not re.fullmatch(r'\{[^{}]+\}',s['host']) else [('Узлы мониторинга',u('zabbix.php',{'action':'host.view'}))]
     if enabled(s,'eventlinks') and valid_id(s.get('eventid')) and valid_id(s.get('triggerid')):
         out.append(('Инцидент',u('tr_events.php',{'eventid':s['eventid'],'triggerid':s['triggerid']})))
     if enabled(s,'acklinks') and valid_id(s.get('eventid')):
@@ -215,6 +238,10 @@ def plot(m,data,availability=False,index=0):
 
 def render_rich(subject,body,s,data,urls,tagtext,images):
     chunks=[f'<h2>{E(subject[:600])}</h2>',f'<p>{E(body[:5000]).replace(chr(10),"<br>")}</p>']
+    info=data.get('event_info')
+    if info:
+        chunks.append(f'<h3>{E(info["title"])}</h3>')
+        if info['rows']: chunks.append('<table bordered striped>'+''.join(f'<tr><td><b>{E(k)}</b></td><td>{E(v)}</td></tr>' for k,v in info['rows'])+'</table>')
     if data['counts'] or data['availability']:
         rows=[f'<tr><td>PROBLEM за {d} дн.</td><td>{v}</td></tr>' for d,v in data['counts'].items()]
         if data['availability']:
@@ -242,6 +269,15 @@ def render_rich(subject,body,s,data,urls,tagtext,images):
     return {'html':''.join(chunks),'media':media},files
 
 def render_widget(subject,data):
+    info=data.get('event_info')
+    if info:
+        accent=info['accent']
+        # Bounded compact card; full details remain in the main message.
+        rows=''.join(f'<div class="row"><b>{E(k)}</b><span>{E(v[:100])}{"…" if len(v)>100 else ""}</span></div>' for k,v in info['rows'] if k not in ('Метаданные','ID события'))
+        doc=f'<style>body{{margin:0;padding:12px;background:{BG};color:{INK};font:13px sans-serif}}h3{{margin:4px 0 8px;color:{accent};border-bottom:2px solid {accent};padding-bottom:8px;overflow-wrap:anywhere}}small{{color:{ORANGE};font-weight:bold}}.row{{display:flex;justify-content:space-between;gap:8px;margin:4px 0;padding:5px 8px;border-radius:6px;background:{PANEL}}}b{{color:{OLIVE};flex:1}}span{{flex:2;text-align:right;overflow-wrap:anywhere}}</style><small>{E(info["label"])}</small><h3>{E(subject[:140])}</h3>'+rows
+        b=doc.encode()
+        if len(b)>32768 or len(zlib.compress(b,9))>4096: raise ValueError('Widget exceeds Telegram limits')
+        return doc
     # Compact self-contained card: no network or external scripts.
     card=[f'<h3>{E(subject[:140])}</h3>']
     if data['counts']:
@@ -310,6 +346,7 @@ def deliver(tg,chat,subject,body,s,data,urls,tagtext,images,mode,silent):
             return result
     # Fallback uses plain text to avoid malformed HTML after truncation; preserve statistics and links.
     summary=[]
+    if data.get('event_info'): summary.extend(f'{k}: {v}' for k,v in data['event_info']['rows'])
     for d,v in data['counts'].items(): summary.append(f'PROBLEM за {d} дн.: {v}')
     a=data['availability']
     if a: summary.append(f'ICMP 24 ч: {a["percent"]:.2f}% успешных проверок ({a["samples"]})')
@@ -359,7 +396,10 @@ def main():
     subject=subject.replace('{PROBLEM}','🔴').replace('{OK}','🟢').replace('{RESOLVED}','🟢')
     graph_on=enabled(s,'graphs') and 'no_graph' not in commands
     now=int(time.time()); data=empty_data(now,period)
-    if a.demo:
+    info=event_info(s)
+    if info and not a.demo:
+        data['event_info']=info; graph_on=False
+    elif a.demo:
         body='ДЕМОНСТРАЦИЯ — искусственные данные, не авария Zabbix'; subject='🧪 TEST · CPU'; data=demo_data(now,period)
     elif s:
         try: data=Zabbix(cfg).collect(s,period,graph_on)
@@ -381,7 +421,7 @@ def main():
         (d/'rich-message-preview.html').write_text('<meta charset="utf-8"><style>body{font-family:system-ui;max-width:760px;margin:32px auto;padding:16px;background:#f8fafc;color:#17233a}img{max-width:100%}td,th{border:1px solid #cbd5e1;padding:8px}table{border-collapse:collapse;width:100%}figure{margin:16px 0}</style><p><b>Локальный предпросмотр; не скриншот Telegram.</b></p>'+local_html,encoding='utf-8')
         (d/'widget.html').write_text('<meta charset="utf-8">'+render_widget(subject,data),encoding='utf-8')
         print('Offline preview saved'); return
-    deliver(Telegram(cfg['telegram_token'],cfg),a.chat,subject,body,s,data,links(s,cfg,period) if s else [],hashtags(s,tags),images,mode,'not_notify' in commands)
+    deliver(Telegram(cfg['telegram_token'],cfg),a.chat,subject,body,s,data,links(s,cfg,period) if s else [],' '.join(x for x in (hashtags(s,tags),info['tag'] if info and not a.demo else '') if x),images,mode,'not_notify' in commands)
     print('Telegram alert delivered')
 if __name__=='__main__':
     try: main()

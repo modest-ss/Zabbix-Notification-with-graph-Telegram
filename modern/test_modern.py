@@ -92,6 +92,42 @@ class TestModern(unittest.TestCase):
         data['metrics']=[{'name':'CPU','units':'%','points':[(0,1),(1,2),(2,3),(900,4),(901,5)],'truncated':False}]
         self.assertEqual(z.render_widget('CPU',data).count('<polyline '),2)
 
+    def test_autoregistration_event(self):
+        s={'eventsource':'2','host':'new-node','ip':'192.0.2.1','port':'10050','metadata':'linux & <tag>','proxy':'{PROXY.NAME}','eventid':'100'}
+        info=z.event_info(s); self.assertEqual(info['accent'],z.VIOLET)
+        self.assertNotIn('Прокси',dict(info['rows'])); self.assertEqual(info['tag'],'#autoregistration')
+        data=z.empty_data(1000,3600); data['event_info']=info
+        urls=z.links(s,{'zabbix_url':'https://example.com'},3600)
+        self.assertIn('action=search',urls[0][1]); self.assertNotIn('triggerid',urls[0][1])
+        rich,_=z.render_rich('New agent','message',s,data,urls,info['tag'],[])
+        self.assertIn('linux &amp; &lt;tag&gt;',rich['html']); self.assertNotIn('PROBLEM за',rich['html'])
+        widget=z.render_widget('New agent',data); self.assertIn(z.VIOLET,widget); self.assertNotIn('linux',widget)
+        tg=FakeTelegram({'sendRichMessage':z.Rejected(400,'bad format')}); z.deliver(tg,'123','s','b',s,data,urls,'',[],'both',False)
+        self.assertIn('new-node',tg.calls[1][1]['text']); self.assertEqual(len(tg.calls),2)
+    def test_discovery_device_and_service(self):
+        s={'eventsource':'1','eventobject':'1','device_status':'UP','service_status':'DOWN','service':'SSH','ip':'192.0.2.2','rule':'LAN'}
+        info=z.event_info(s); self.assertEqual(info['accent'],z.UP); self.assertNotIn('Сервис',dict(info['rows']))
+        s['eventobject']='2'; info=z.event_info(s); self.assertEqual(info['accent'],z.DOWN); self.assertEqual(dict(info['rows'])['Сервис'],'SSH')
+        self.assertIn('action=discovery.view',z.links(s,{'zabbix_url':'https://example.com'},3600)[0][1])
+        data=z.empty_data(1000,3600); data['event_info']=info
+        widget=z.render_widget('Discovery',data); self.assertIn(z.DOWN,widget); self.assertNotIn('<polyline',widget)
+        self.assertIsNone(z.event_info({'eventsource':'0'})); self.assertIsNone(z.event_info({}))
+    def test_new_action_templates(self):
+        from pathlib import Path
+        for name,source in [('discovery','1'),('autoregistration','2')]:
+            s,body=z.parse_message(Path(z.HERE / f'actions-{name}.example').read_text())
+            self.assertEqual(s['eventsource'],source); self.assertFalse(z.enabled(s,'graphs')); self.assertTrue(body)
+            self.assertNotIn('triggerid',s); self.assertNotIn('itemid',s)
+    def test_new_event_skips_api(self):
+        import tempfile
+        from pathlib import Path
+        for source in ('1','2'):
+            with tempfile.TemporaryDirectory() as d:
+                cfg=Path(d)/'config.json'; cfg.write_text(json.dumps({'telegram_token':'dummy','zabbix_url':'https://example.com'}))
+                message=f'<root><settings><eventsource>{source}</eventsource><graphs>True</graphs></settings></root>'
+                with patch.object(z.sys,'argv',['znt','123','subject',message,'--config',str(cfg)]), patch.object(z,'Zabbix') as api, patch.object(z,'deliver') as send:
+                    z.main(); api.assert_not_called(); self.assertEqual(send.call_args.args[9],'both'); self.assertEqual(send.call_args.args[8],[])
+
     def test_actual_payload_encoding(self):
         with patch('zbxTelegramModern.requests.Session') as factory:
             r=factory.return_value.post.return_value; r.json.return_value={'ok':True,'result':{'message_id':1}}

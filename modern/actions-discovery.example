@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root>
+  <body><messages>Zabbix получил результат сетевого обнаружения.</messages></body>
+  <settings>
+    <eventsource><![CDATA[1]]></eventsource>
+    <graphs><![CDATA[False]]></graphs>
+    <eventobject><![CDATA[{EVENT.OBJECT}]]></eventobject>
+    <ip><![CDATA[{DISCOVERY.DEVICE.IPADDRESS}]]></ip>
+    <dns><![CDATA[{DISCOVERY.DEVICE.DNS}]]></dns>
+    <device_status><![CDATA[{DISCOVERY.DEVICE.STATUS}]]></device_status>
+    <device_uptime><![CDATA[{DISCOVERY.DEVICE.UPTIME}]]></device_uptime>
+    <service><![CDATA[{DISCOVERY.SERVICE.NAME}]]></service>
+    <port><![CDATA[{DISCOVERY.SERVICE.PORT}]]></port>
+    <service_status><![CDATA[{DISCOVERY.SERVICE.STATUS}]]></service_status>
+    <service_uptime><![CDATA[{DISCOVERY.SERVICE.UPTIME}]]></service_uptime>
+    <rule><![CDATA[{DISCOVERY.RULE.NAME}]]></rule>
+    <eventid><![CDATA[{EVENT.ID}]]></eventid>
+    <actionid><![CDATA[{ACTION.ID}]]></actionid>
+    <action><![CDATA[{ACTION.NAME}]]></action>
+    <date><![CDATA[{EVENT.DATE}]]></date>
+    <time><![CDATA[{EVENT.TIME}]]></time>
+    <proxy><![CDATA[{PROXY.NAME}]]></proxy>
+  </settings>
+</root>

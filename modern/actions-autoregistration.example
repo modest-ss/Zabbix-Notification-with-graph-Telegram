@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root>
+  <body><messages>Zabbix получил событие авторегистрации активного агента. Это не подтверждение успешного добавления узла.</messages></body>
+  <settings>
+    <eventsource><![CDATA[2]]></eventsource>
+    <graphs><![CDATA[False]]></graphs>
+    <host><![CDATA[{HOST.HOST}]]></host>
+    <ip><![CDATA[{HOST.IP}]]></ip>
+    <port><![CDATA[{HOST.PORT}]]></port>
+    <metadata><![CDATA[{HOST.METADATA}]]></metadata>
+    <eventid><![CDATA[{EVENT.ID}]]></eventid>
+    <actionid><![CDATA[{ACTION.ID}]]></actionid>
+    <action><![CDATA[{ACTION.NAME}]]></action>
+    <date><![CDATA[{EVENT.DATE}]]></date>
+    <time><![CDATA[{EVENT.TIME}]]></time>
+    <proxy><![CDATA[{PROXY.NAME}]]></proxy>
+  </settings>
+</root>

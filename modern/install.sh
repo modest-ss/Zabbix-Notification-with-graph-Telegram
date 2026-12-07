@@ -12,6 +12,8 @@ install -d -o root -g zabbix -m 0750 "$target"
 install -d -o root -g zabbix -m 0770 "$target/cache"
 install -o root -g zabbix -m 0640 "$src/zbxTelegramModern.py" "$target/zbxTelegramModern.py"
 install -o root -g zabbix -m 0640 "$src/actions-modern.example" "$target/actions-modern.example"
+install -o root -g zabbix -m 0640 "$src/actions-autoregistration.example" "$target/actions-autoregistration.example"
+install -o root -g zabbix -m 0640 "$src/actions-discovery.example" "$target/actions-discovery.example"
 install -o root -g zabbix -m 0640 "$src/requirements-modern.txt" "$target/requirements-modern.txt"
 if [[ ! -e $target/znt-modern.json ]]; then
   install -o root -g zabbix -m 0640 "$src/znt-modern.example.json" "$target/znt-modern.json"
