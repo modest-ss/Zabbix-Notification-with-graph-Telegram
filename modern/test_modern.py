@@ -75,6 +75,23 @@ class TestModern(unittest.TestCase):
         self.assertIn('http://10.0.0.1/event',tg.calls[1][1]['text'])
     def test_png(self):
         png=z.plot(self.data['metrics'][0],self.data); self.assertTrue(png.startswith(b'\x89PNG\r\n\x1a\n'))
+    def test_metric_palette(self):
+        self.assertEqual(tuple(z.metric_color(i) for i in range(6)),(z.OLIVE,z.ORANGE,z.VIOLET,z.TEAL,z.BLUE,z.PINK))
+        self.assertEqual(z.metric_color(6),z.OLIVE)
+    def test_widget_chromatic_sections(self):
+        doc=z.render_widget('CPU',self.data)
+        for color in (z.ORANGE,z.OLIVE,z.TEAL,z.AMBER,z.UP,z.DOWN,z.UNKNOWN):
+            self.assertIn(color,doc)
+        self.assertIn('text-decoration:underline',doc)
+        self.assertIn('stroke-dasharray',doc)
+        self.assertIn('stroke="'+z.OLIVE+'" stroke-width="2.5"',doc)
+        self.assertIn('stroke="'+z.ORANGE+'" stroke-width="2.5"',doc)
+        self.assertLessEqual(len(zlib.compress(doc.encode(),9)),4096)
+    def test_widget_gap_segments(self):
+        data=z.empty_data(1000,1000)
+        data['metrics']=[{'name':'CPU','units':'%','points':[(0,1),(1,2),(2,3),(900,4),(901,5)],'truncated':False}]
+        self.assertEqual(z.render_widget('CPU',data).count('<polyline '),2)
+
     def test_actual_payload_encoding(self):
         with patch('zbxTelegramModern.requests.Session') as factory:
             r=factory.return_value.post.return_value; r.json.return_value={'ok':True,'result':{'message_id':1}}

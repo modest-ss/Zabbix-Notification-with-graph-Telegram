@@ -121,7 +121,8 @@ class Zabbix:
         if graphs and ids:
             try: items=self.call('item.get',{'itemids':ids,'output':['itemid','name','units','value_type','key_']})
             except RuntimeError: items=[]; data['notes'].append('Не удалось получить элементы данных')
-            for item in items:
+            order={itemid:i for i,itemid in enumerate(ids)}
+            for item in sorted(items,key=lambda item:order.get(item['itemid'],len(ids))):
                 if str(item['value_type']) not in ('0','3'): continue
                 try: points,truncated=self.history(item,now-period,now)
                 except RuntimeError: data['notes'].append('История недоступна: '+item['name']); continue
@@ -160,28 +161,57 @@ def fmt(v): return f'{v:.5g}'
 def stats(m):
     vals=[v for _,v in m['points']]; return [fmt(vals[-1]),fmt(min(vals)),fmt(statistics.mean(vals)),fmt(max(vals))]
 
-def plot(m,data,availability=False):
+# Ordered neon accents: independent of metric names; status colors are reserved.
+BG, PANEL, INK, MUTED = '#12101b', '#201b2d', '#f4efff', '#bfb6d3'
+OLIVE, ORANGE, VIOLET, TEAL, BLUE, PINK = '#d1f24a', '#ff8a24', '#b16cff', '#2fe5d5', '#5299ff', '#ff69cf'
+AMBER = '#ffbc58'
+UP, DOWN, UNKNOWN = '#55d6a0', '#ff758c', '#8c86a3'
+PALETTE = (OLIVE, ORANGE, VIOLET, TEAL, BLUE, PINK)
+
+def metric_color(index=0):
+    return PALETTE[index % len(PALETTE)]
+
+def plot(m,data,availability=False,index=0):
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     import matplotlib.dates as md
-    fig,ax=plt.subplots(figsize=(8,2.7),dpi=140,facecolor='#111b2b'); ax.set_facecolor('#111b2b')
+    from matplotlib.lines import Line2D
+    accent=TEAL if availability else metric_color(index)
+    fig,ax=plt.subplots(figsize=(8,3.2),dpi=140,facecolor=BG)
+    ax.set_facecolor(PANEL); fig.subplots_adjust(left=.10,right=.96,bottom=.19,top=.72)
     p=m['points']; x=[dt.datetime.fromtimestamp(t,dt.timezone.utc) for t,_ in p]; y=[v for _,v in p]
     start,end=data['start'],data['end']; ax.set_xlim(dt.datetime.fromtimestamp(start,dt.timezone.utc),dt.datetime.fromtimestamp(end,dt.timezone.utc))
     if availability:
-        # points rather than continuous state; missing observations are not downtime
-        ax.scatter(x,y,c=['#36d399' if v else '#fb7185' for v in y],s=12); ax.set_ylim(-.2,1.2); ax.set_yticks([0,1],['DOWN','UP'])
+        ax.scatter(x,y,c=[UP if v else DOWN for v in y],s=13,zorder=3)
+        ax.set_ylim(-.2,1.2); ax.set_yticks([0,1],['DOWN','UP'])
+        metrics=[('УСПЕШНО',f'{100*sum(y)/len(y):.2f}%',UP),('ПРОБЫ',str(len(y)),INK),('DOWN',str(sum(v==0 for v in y)),DOWN)]
     else:
-        # Do not connect across obvious gaps in sampling
         gaps=[b[0]-a[0] for a,b in zip(p,p[1:]) if b[0]>a[0]]; typical=statistics.median(gaps) if gaps else 0
         xx=[]; yy=[]
         for i,(t,v) in enumerate(zip(x,y)):
-            if i and typical and (p[i][0]-p[i-1][0])>typical*4: xx.append(t); yy.append(float('nan'))
+            if i and typical and p[i][0]-p[i-1][0]>typical*4: xx.append(t); yy.append(float('nan'))
             xx.append(t); yy.append(v)
-        ax.plot(xx,yy,color='#63b3ff',linewidth=1.5,marker='.' if len(p)<40 else None); ax.set_ylabel(m['units'],color='#c4d2e5')
-    ax.set_title(m['name'][:100],loc='left',color='#e5edf8',fontsize=12); ax.grid(alpha=.18,color='#94a3b8'); ax.tick_params(colors='#c4d2e5',labelsize=9); ax.xaxis.set_major_formatter(md.DateFormatter('%d.%m %H:%M',tz=dt.timezone.utc)); ax.set_xlabel('UTC · наблюдения',color='#aabbd0',fontsize=8)
-    for spine in ax.spines.values(): spine.set_color('#334155')
-    fig.tight_layout(); out=io.BytesIO(); fig.savefig(out,format='png',facecolor=fig.get_facecolor()); plt.close(fig); return out.getvalue()
+        mean=statistics.mean(y)
+        ax.fill_between(xx,yy,min(y),color=accent,alpha=.14)
+        ax.plot(xx,yy,color=accent,linewidth=2,marker='.' if len(p)<40 else None,zorder=3)
+        avg_color=ORANGE if accent==OLIVE else OLIVE
+        ax.axhline(mean,color=avg_color,linestyle=(0,(4,4)),linewidth=1,alpha=.8)
+        ax.scatter(x[-1],y[-1],color=accent,edgecolor=INK,linewidth=.7,s=30,zorder=4,clip_on=False)
+        ax.set_ylabel(m['units'],color=MUTED,parse_math=False)
+        units=(' '+m['units']) if m['units'] else ''
+        metrics=[(label,val+units,col) for label,val,col in zip(('LAST','MIN','AVG','MAX'),stats(m),(accent,TEAL,avg_color,AMBER))]
+    fig.text(.10,.945,m['name'][:65],color=accent,fontsize=14,fontweight='bold',va='top',parse_math=False)
+    fig.add_artist(Line2D([.10,.96],[.865,.865],transform=fig.transFigure,color=accent,alpha=.65,linewidth=1.5))
+    for i,(label,val,col) in enumerate(metrics):
+        xpos=.10+i*.86/len(metrics)
+        fig.text(xpos,.825,label,color=MUTED,fontsize=8,fontweight='bold',va='top')
+        fig.text(xpos,.782,val[:28],color=col,fontsize=10,fontweight='bold',va='top',parse_math=False)
+    ax.grid(alpha=.22,color='#756a92'); ax.set_axisbelow(True); ax.tick_params(colors=MUTED,labelsize=9)
+    ax.xaxis.set_major_formatter(md.DateFormatter('%d.%m %H:%M',tz=dt.timezone.utc))
+    ax.set_xlabel('UTC · наблюдения'+(' · среднее: пунктир' if not availability else ''),color=MUTED,fontsize=8)
+    for spine in ax.spines.values(): spine.set_color('#514765')
+    out=io.BytesIO(); fig.savefig(out,format='png',facecolor=BG); plt.close(fig); return out.getvalue()
 
 def render_rich(subject,body,s,data,urls,tagtext,images):
     chunks=[f'<h2>{E(subject[:600])}</h2>',f'<p>{E(body[:5000]).replace(chr(10),"<br>")}</p>']
@@ -212,25 +242,39 @@ def render_rich(subject,body,s,data,urls,tagtext,images):
     return {'html':''.join(chunks),'media':media},files
 
 def render_widget(subject,data):
-    # Compact self-contained, no remote resources or external JS.
-    card=[f'<h3>{E(subject[:140])}</h3>'];
-    if data['counts']: card.append('<p>'+E(' · '.join(f'{d}д: {v} PROBLEM' for d,v in data['counts'].items()))+'</p>')
+    # Compact self-contained card: no network or external scripts.
+    card=[f'<h3>{E(subject[:140])}</h3>']
+    if data['counts']:
+        card.append('<p class="counts"><u>История аварий</u> · '+E(' · '.join(f'{d}д: {v} PROBLEM' for d,v in data['counts'].items()))+'</p>')
     a=data['availability']
     if a:
-        card.append(f'<p>ICMP 24ч: <b>{a["percent"]:.2f}%</b> ({a["samples"]} проб)</p>')
         bars=[]
         for i in range(24):
             start=a['start']+i*3600; vs=[v for t,v in a['points'] if start<=t<start+3600]
-            color=('#334155' if not vs else '#fb7185' if not any(vs) else '#34d399' if all(vs) else '#fbbf24')
+            color=UNKNOWN if not vs else DOWN if not any(vs) else UP if all(vs) else AMBER
             bars.append(f'<rect x="{i*12+4}" y="4" width="10" height="20" rx="2" fill="{color}"/>')
-        card.append('<svg viewBox="0 0 300 30" width="100%">'+''.join(bars)+'</svg><p>24 часа · зелёный: UP · красный: DOWN · жёлтый: смешанный · серый: нет данных</p>')
-    for m in data['metrics'][:1]:
-        p=m['points']; stride=max(1,math.ceil(len(p)/80)); sample=p[::stride]; sample=sample if sample[-1]==p[-1] else sample+[p[-1]]
+        status=UP if a['percent']==100 else DOWN if a['percent']==0 else AMBER
+        card.append(f'<div class="section availability"><p class="section-title">ДОСТУПНОСТЬ · 24 Ч</p><p><strong style="color:{status}">{a["percent"]:.2f}%</strong> успешных проб · {a["samples"]}</p><svg viewBox="0 0 300 30" width="100%">'+''.join(bars)+'</svg><p class="legend"><span style="color:'+UP+'">● UP</span> · <span style="color:'+DOWN+'">● DOWN</span> · <span style="color:'+AMBER+'">● смеш.</span> · <span style="color:'+UNKNOWN+'">● нет данных</span></p></div>')
+    for index,m in enumerate(data['metrics'][:2]):
+        accent=metric_color(index); p=m['points']; stride=max(1,math.ceil(len(p)/80)); sample=p[::stride]; sample=sample if sample[-1]==p[-1] else sample+[p[-1]]
         ylo=min(v for _,v in p); yhi=max(v for _,v in p); span=yhi-ylo or 1
-        start,end=data['start'],data['end']; coords=' '.join(f'{10+280*(t-start)/max(1,end-start):.1f},{100-80*(v-ylo)/span:.1f}' for t,v in sample)
-        card.append(f'<p>{E(m["name"][:120])} · <b>{E(stats(m)[0]+" "+m["units"])}</b></p><svg viewBox="0 0 300 120" width="100%"><polyline points="{coords}" fill="none" stroke="#60a5fa" stroke-width="2"/><text x="10" y="12" font-size="10" fill="#aabbd0">{E(fmt(yhi))}</text><text x="10" y="115" font-size="10" fill="#aabbd0">{E(fmt(ylo))}</text></svg><p>Min {stats(m)[1]} · Avg {stats(m)[2]} · Max {stats(m)[3]}</p>')
-    doc='<style>body{margin:0;padding:12px;background:#111b2b;color:#e5edf8;font-family:sans-serif;border-radius:12px}h3{margin:0 0 8px}p{margin:6px 0;font-size:13px}</style>'+''.join(card)
-    b=doc.encode();
+        start,end=data['start'],data['end']
+        coord=lambda t,v: f'{10+280*(t-start)/max(1,end-start):.1f},{90-70*(v-ylo)/span:.1f}'
+        gaps=[b[0]-a[0] for a,b in zip(p,p[1:]) if b[0]>a[0]]; typical=statistics.median(gaps) if gaps else 0
+        # Mark observed gaps before downsampling so they are not bridged.
+        cuts=[b[0] for a,b in zip(p,p[1:]) if typical and b[0]-a[0]>typical*4]
+        segments=[]; group=[]; prev=None
+        for t,v in sample:
+            if prev is not None and any(prev<c<=t for c in cuts): segments.append(group); group=[]
+            group.append(coord(t,v)); prev=t
+        if group: segments.append(group)
+        curves=''.join(f'<polyline points="{" ".join(g)}" fill="none" stroke="{accent}" stroke-width="2.5"/>' if len(g)>1 else f'<circle cx="{g[0].split(",")[0]}" cy="{g[0].split(",")[1]}" r="2" fill="{accent}"/>' for g in segments)
+        avg_y=90-70*(statistics.mean(v for _,v in p)-ylo)/span
+        vals=stats(m); unit=E(m['units'][:20]); cells=''.join(f'<div><small>{label}</small><b style="color:{color}">{E(val)} {unit}</b></div>' for label,val,color in zip(('MIN','AVG','MAX'),vals[1:],(TEAL,ORANGE if accent==OLIVE else OLIVE,AMBER)))
+        card.append(f'<div class="section metric"><p class="section-title" style="color:{accent}">{E(m["name"][:100])}</p><p><strong style="color:{accent}">{E(vals[0])} {unit}</strong> · LAST</p><svg viewBox="0 0 300 110" width="100%"><line x1="10" y1="{avg_y:.1f}" x2="290" y2="{avg_y:.1f}" stroke="{ORANGE if accent==OLIVE else OLIVE}" stroke-dasharray="4 4"/>{curves}<text x="10" y="12" font-size="10" fill="{MUTED}">{E(fmt(yhi))}</text><text x="10" y="104" font-size="10" fill="{MUTED}">{E(fmt(ylo))}</text></svg><div class="stats">{cells}</div></div>')
+    if len(data['metrics'])>2: card.append('<p class="legend">Ещё '+str(len(data['metrics'])-2)+' граф. в основном сообщении.</p>')
+    css=f'<style>body{{margin:0;padding:12px;background:{BG};color:{INK};font:13px sans-serif;border-radius:12px}}h3{{color:{ORANGE};margin:0 0 8px;padding-bottom:7px;border-bottom:2px solid {ORANGE};font-size:17px;overflow-wrap:anywhere}}p{{margin:5px 0}}.counts{{color:{AMBER}}}.section{{background:{PANEL};border:1px solid #514765;border-radius:9px;padding:8px;margin-top:8px}}.section-title{{color:{OLIVE};font-weight:bold;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}}strong{{font-size:23px}}.legend{{font-size:11px;color:{MUTED}}}.stats{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}}.stats div{{background:{BG};border-radius:5px;padding:5px;overflow-wrap:anywhere}}small{{display:block;color:{MUTED};font-size:10px}}.stats b{{font-size:12px}}.metric svg{{display:block;max-height:86px}}</style>'
+    doc=css+''.join(card); b=doc.encode()
     if len(b)>32768 or len(zlib.compress(b,9))>4096: raise ValueError('Widget exceeds Telegram limits')
     return doc
 
@@ -323,7 +367,7 @@ def main():
     images=[]
     if graph_on:
         try:
-            for m in data['metrics']: images.append((m['name'],plot(m,data)))
+            for index,m in enumerate(data['metrics']): images.append((m['name'],plot(m,data,index=index)))
             if data['availability']:
                 av=data['availability']; images.append(('ICMP · 24 ч · отдельные наблюдения',plot({'name':'ICMP · 24h','points':av['points']},av,True)))
         except Exception: data['notes'].append('Ошибка построения части графиков'); warn('Graph rendering failed')
