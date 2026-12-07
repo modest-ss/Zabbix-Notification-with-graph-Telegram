@@ -1,0 +1,9 @@
+{
+  "zabbix_url": "https://zabbix.example.local/zabbix",
+  "frontend_url": "https://zabbix.example.local/zabbix",
+  "zabbix_token": "REPLACE_WITH_READ_ONLY_API_TOKEN",
+  "telegram_token": "REPLACE_WITH_BOTFATHER_TOKEN",
+  "period_seconds": 86400,
+  "mode": "both",
+  "zabbix_ca": true
+}

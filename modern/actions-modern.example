@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root>
+  <body>
+    <messages><![CDATA[
+Узел: {HOST.HOST} [{HOST.IP}]
+Событие: {EVENT.NAME}
+Статус: {EVENT.STATUS}
+Важность: {EVENT.SEVERITY}
+Начало: {EVENT.DATE} {EVENT.TIME}
+Длительность: {EVENT.AGE}
+Последнее значение: {ITEM.LASTVALUE1}
+Оперативные данные: {EVENT.OPDATA}]]></messages>
+  </body>
+  <settings>
+    <graphs>True</graphs>
+    <hostlinks>True</hostlinks>
+    <graphlinks>True</graphlinks>
+    <acklinks>False</acklinks>
+    <eventlinks>True</eventlinks>
+    <triggerlinks>True</triggerlinks>
+    <eventtag>True</eventtag>
+    <eventidtag>True</eventidtag>
+    <itemidtag>True</itemidtag>
+    <triggeridtag>True</triggeridtag>
+    <actionidtag>True</actionidtag>
+    <hostidtag>True</hostidtag>
+    <zntsettingstag>True</zntsettingstag>
+    <zntmentions>True</zntmentions>
+    <graphs_period>default</graphs_period>
+    <host><![CDATA[{HOST.HOST}]]></host>
+    <itemid>{ITEM.ID1} {ITEM.ID2} {ITEM.ID3} {ITEM.ID4}</itemid>
+    <triggerid>{TRIGGER.ID}</triggerid>
+    <eventid>{EVENT.ID}</eventid>
+    <actionid>{ACTION.ID}</actionid>
+    <hostid>{HOST.ID}</hostid>
+    <title><![CDATA[{HOST.HOST} - {EVENT.NAME}]]></title>
+    <triggerurl><![CDATA[{TRIGGER.URL}]]></triggerurl>
+    <eventtags><![CDATA[{EVENT.TAGS}]]></eventtags>
+    <eventtagsjson><![CDATA[{EVENT.TAGSJSON}]]></eventtagsjson>
+  </settings>
+</root>
