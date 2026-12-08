@@ -121,12 +121,42 @@ class TestModern(unittest.TestCase):
     def test_new_event_skips_api(self):
         import tempfile
         from pathlib import Path
-        for source in ('1','2'):
+        for source in ('1','2','3','4'):
             with tempfile.TemporaryDirectory() as d:
                 cfg=Path(d)/'config.json'; cfg.write_text(json.dumps({'telegram_token':'dummy','zabbix_url':'https://example.com'}))
                 message=f'<root><settings><eventsource>{source}</eventsource><graphs>True</graphs></settings></root>'
                 with patch.object(z.sys,'argv',['znt','123','subject',message,'--config',str(cfg)]), patch.object(z,'Zabbix') as api, patch.object(z,'deliver') as send:
                     z.main(); api.assert_not_called(); self.assertEqual(send.call_args.args[9],'both'); self.assertEqual(send.call_args.args[8],[])
+
+    def test_internal_objects_and_recovery(self):
+        for kind,name,key,tag in [('0','Trigger','trigger_error','#trigger'),('4','Item','item_error','#item'),('5','LLD','lld_error','#lld')]:
+            s={'eventsource':'3','eventobject':kind,'phase':'problem',key:'failure <unsafe>','host':'node','hostid':'12'}
+            info=z.event_info(s); self.assertIn(name,info['title']); self.assertIn(tag,info['tag']); self.assertEqual(info['accent'],z.ORANGE)
+            self.assertEqual(dict(info['rows'])['Причина ошибки'],'failure <unsafe>')
+            data=z.empty_data(1000,3600); data['event_info']=info
+            rich,_=z.render_rich('Internal','body',s,data,[],info['tag'],[])
+            self.assertIn('failure &lt;unsafe&gt;',rich['html'])
+            self.assertNotIn('failure',z.render_widget('Internal',data))
+            s.update(phase='recovery',duration='5m',recoveryid='23')
+            info=z.event_info(s); self.assertEqual(info['accent'],z.UP); self.assertEqual(dict(info['rows'])['Длительность'],'5m')
+            self.assertIn('latest.view',z.links(s,{'zabbix_url':'https://example.com'},3600)[1][1])
+    def test_service_lifecycle(self):
+        for phase,color in [('problem',z.DOWN),('recovery',z.UP),('update',z.BLUE)]:
+            s={'eventsource':'4','phase':phase,'serviceid':'42','service_name':'WAN','rootcause':'CPU < 1','update_status':'High','duration':'5m'}
+            info=z.event_info(s); self.assertEqual(info['accent'],color); self.assertEqual(dict(info['rows'])['Сервис'],'WAN')
+            self.assertIn('serviceid=42',z.links(s,{'zabbix_url':'https://example.com'},3600)[0][1])
+            data=z.empty_data(1000,3600); data['event_info']=info
+            rich,_=z.render_rich('Service','body',s,data,[],info['tag'],[])
+            self.assertIn('CPU &lt; 1',rich['html']); self.assertNotIn('CPU',z.render_widget('Service',data))
+            tg=FakeTelegram({'sendRichMessage':z.Rejected(400,'bad format')})
+            z.deliver(tg,'123','s','b',s,data,[],info['tag'],[],'both',False)
+            self.assertIn('WAN',tg.calls[1][1]['text'])
+            self.assertIn('#sid_42',z.hashtags(s,[]))
+    def test_remaining_action_templates(self):
+        from pathlib import Path
+        for name,source,phase in [('internal-problem','3','problem'),('internal-recovery','3','recovery'),('service-problem','4','problem'),('service-recovery','4','recovery'),('service-update','4','update')]:
+            s,body=z.parse_message(Path(z.HERE / f'actions-{name}.example').read_text())
+            self.assertEqual((s['eventsource'],s['phase']),(source,phase)); self.assertFalse(z.enabled(s,'graphs')); self.assertTrue(body)
 
     def test_actual_payload_encoding(self):
         with patch('zbxTelegramModern.requests.Session') as factory:

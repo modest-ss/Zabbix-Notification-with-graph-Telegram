@@ -55,10 +55,10 @@ def enabled(s,k): return str(s.get(k,'true')).lower()=='true'
 def event_info(s):
     """Discovery and autoregistration are observations, not trigger problems."""
     source=s.get('eventsource','')
-    if source not in ('1','2'): return None
+    if source not in ('1','2','3','4'): return None
     def value(key):
         v=s.get(key,'').strip()
-        return '' if not v or v in ('*UNKNOWN*','UNKNOWN','-') or re.fullmatch(r'\{[^{}]+\}',v) else v[:500]
+        return '' if not v or v in ('*UNKNOWN*','UNKNOWN','-') or re.fullmatch(r'\{[^{}]+\}',v) else v[:(2000 if key in ('item_error','trigger_error','lld_error','rootcause','description') else 500)]
     if source=='1':
         fields=[('IP','ip'),('DNS','dns'),('Статус устройства','device_status'),('Время в статусе','device_uptime'),('Сервис','service'),('Порт','port'),('Статус сервиса','service_status'),('Время сервиса в статусе','service_uptime'),('Правило обнаружения','rule')]
         if s.get('eventobject')=='1': fields=fields[:4]+fields[8:]
@@ -66,6 +66,39 @@ def event_info(s):
         title='Сетевое обнаружение'; label='DISCOVERY'; accent=TEAL; tag='#discovery'
         if status=='DOWN': accent=DOWN
         elif status=='UP': accent=UP
+    elif source=='3':
+        kind=s.get('eventobject','')
+        phase=s.get('phase','problem')
+        label='INTERNAL RECOVERY' if phase=='recovery' else 'INTERNAL PROBLEM'
+        accent=UP if phase=='recovery' else ORANGE
+        tag='#internal #internal_recovery' if phase=='recovery' else '#internal #internal_problem'
+        title='Внутренняя проблема Zabbix' if phase!='recovery' else 'Внутреннее восстановление Zabbix'
+        fields=[('Узел','host'),('IP','ip'),('Событие','eventname')]
+        if kind=='4':
+            title+=' · Item'; tag+=' #item'
+            fields += [('Элемент данных','item_name'),('Ключ','item_key'),('Состояние','item_state'),('Причина ошибки','item_error')]
+        elif kind=='0':
+            title+=' · Trigger'; tag+=' #trigger'
+            fields += [('Триггер','trigger_name'),('Состояние','trigger_state'),('Причина ошибки','trigger_error')]
+        elif kind=='5':
+            title+=' · LLD'; tag+=' #lld'
+            fields += [('Правило LLD','lld_name'),('Ключ LLD','lld_key'),('Состояние','lld_state'),('Причина ошибки','lld_error')]
+        else:
+            fields += [('Тип объекта','eventobject')]
+        if phase=='recovery':
+            fields += [('Дата восстановления','recovery_date'),('Время восстановления','recovery_time'),('Длительность','duration'),('ID восстановления','recoveryid')]
+    elif source=='4':
+        phase=s.get('phase','problem')
+        title,label,accent,tag={
+            'recovery':('Сервис восстановлен','SERVICE RECOVERY',UP,'#service #service_recovery'),
+            'update':('Изменение состояния сервиса','SERVICE UPDATE',BLUE,'#service #service_update'),
+        }.get(phase,('Проблема сервиса','SERVICE PROBLEM',DOWN,'#service #service_problem'))
+        fields=[('Сервис','service_name'),('ID сервиса','serviceid'),('Событие','eventname'),('Статус события','eventstatus'),('Важность события','severity')]
+        if phase=='recovery':
+            fields += [('Дата восстановления','recovery_date'),('Время восстановления','recovery_time'),('Длительность','duration'),('ID восстановления','recoveryid')]
+        elif phase=='update':
+            fields += [('Новое состояние','update_status'),('Новая важность','update_severity'),('Дата изменения','update_date'),('Время изменения','update_time')]
+        fields += [('Первопричины','rootcause'),('Описание','description')]
     else:
         fields=[('Узел','host'),('IP','ip'),('Порт агента','port'),('Метаданные','metadata')]
         title='Авторегистрация агента'; label='AUTOREGISTRATION'; accent=VIOLET; tag='#autoregistration'
@@ -79,6 +112,16 @@ def links(s,cfg,period):
     if s.get('eventsource')=='1': return [('Результаты обнаружения',u('zabbix.php',{'action':'discovery.view'}))]
     if s.get('eventsource')=='2':
         return [('Поиск узла',u('zabbix.php',{'action':'search','search':s['host']}))] if s.get('host') and not re.fullmatch(r'\{[^{}]+\}',s['host']) else [('Узлы мониторинга',u('zabbix.php',{'action':'host.view'}))]
+    if s.get('eventsource')=='3':
+        if s.get('host') and not re.fullmatch(r'\{[^{}]+\}',s['host']) and s['host']!='*UNKNOWN*':
+            out.append(('Поиск узла',u('zabbix.php',{'action':'search','search':s['host']})))
+        if valid_id(s.get('hostid')):
+            out.append(('Последние данные',u('zabbix.php',{'action':'latest.view','filter_set':1,'hostids[]':s['hostid']})))
+        return out or [('Узлы мониторинга',u('zabbix.php',{'action':'host.view'}))]
+    if s.get('eventsource')=='4':
+        params={'action':'service.list'}
+        if valid_id(s.get('serviceid')): params['serviceid']=s['serviceid']
+        return [('Сервисы Zabbix',u('zabbix.php',params))]
     if enabled(s,'eventlinks') and valid_id(s.get('eventid')) and valid_id(s.get('triggerid')):
         out.append(('Инцидент',u('tr_events.php',{'eventid':s['eventid'],'triggerid':s['triggerid']})))
     if enabled(s,'acklinks') and valid_id(s.get('eventid')):
@@ -96,7 +139,7 @@ def hashtags(s,tags):
     out=[]
     if enabled(s,'eventtag'):
         out+=['#'+clean(k+'_'+v) for k,v in tags if k not in ('ZNTSettings','ZNTMentions') and clean(k+'_'+v)]
-    for key,prefix in [('eventid','eid'),('triggerid','tid'),('hostid','hid'),('actionid','aid'),('itemid','iid')]:
+    for key,prefix in [('eventid','eid'),('triggerid','tid'),('hostid','hid'),('actionid','aid'),('itemid','iid'),('serviceid','sid'),('recoveryid','rid')]:
         if enabled(s,key+'tag'):
             out += [f'#{prefix}_{x}' for x in s.get(key,'').split() if valid_id(x)]
     if enabled(s,'zntmentions'):
@@ -273,7 +316,7 @@ def render_widget(subject,data):
     if info:
         accent=info['accent']
         # Bounded compact card; full details remain in the main message.
-        rows=''.join(f'<div class="row"><b>{E(k)}</b><span>{E(v[:100])}{"…" if len(v)>100 else ""}</span></div>' for k,v in info['rows'] if k not in ('Метаданные','ID события'))
+        rows=''.join(f'<div class="row"><b>{E(k)}</b><span>{E(v[:100])}{"…" if len(v)>100 else ""}</span></div>' for k,v in info['rows'] if k not in ('Метаданные','ID события','Причина ошибки','Первопричины','Описание'))
         doc=f'<style>body{{margin:0;padding:12px;background:{BG};color:{INK};font:13px sans-serif}}h3{{margin:4px 0 8px;color:{accent};border-bottom:2px solid {accent};padding-bottom:8px;overflow-wrap:anywhere}}small{{color:{ORANGE};font-weight:bold}}.row{{display:flex;justify-content:space-between;gap:8px;margin:4px 0;padding:5px 8px;border-radius:6px;background:{PANEL}}}b{{color:{OLIVE};flex:1}}span{{flex:2;text-align:right;overflow-wrap:anywhere}}</style><small>{E(info["label"])}</small><h3>{E(subject[:140])}</h3>'+rows
         b=doc.encode()
         if len(b)>32768 or len(zlib.compress(b,9))>4096: raise ValueError('Widget exceeds Telegram limits')

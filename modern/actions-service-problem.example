@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root>
+  <body><messages>Zabbix сообщил о проблеме сервиса.</messages></body>
+  <settings>
+    <eventsource><![CDATA[4]]></eventsource>
+    <phase><![CDATA[problem]]></phase>
+    <graphs><![CDATA[False]]></graphs>
+    <service_name><![CDATA[{SERVICE.NAME}]]></service_name>
+    <serviceid><![CDATA[{SERVICE.ID}]]></serviceid>
+    <eventstatus><![CDATA[{EVENT.STATUS}]]></eventstatus>
+    <severity><![CDATA[{EVENT.SEVERITY}]]></severity>
+    <description><![CDATA[{SERVICE.DESCRIPTION}]]></description>
+    <rootcause><![CDATA[{SERVICE.ROOTCAUSE}]]></rootcause>
+    <eventtags><![CDATA[{EVENT.TAGS}]]></eventtags>
+    <eventtagsjson><![CDATA[{EVENT.TAGSJSON}]]></eventtagsjson>
+    <eventid><![CDATA[{EVENT.ID}]]></eventid>
+    <actionid><![CDATA[{ACTION.ID}]]></actionid>
+    <action><![CDATA[{ACTION.NAME}]]></action>
+    <date><![CDATA[{EVENT.DATE}]]></date>
+    <time><![CDATA[{EVENT.TIME}]]></time>
+    <eventname><![CDATA[{EVENT.NAME}]]></eventname>
+  </settings>
+</root>

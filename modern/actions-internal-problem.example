@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<root>
+  <body><messages>Zabbix сообщил об ошибке сбора данных или вычисления правила.</messages></body>
+  <settings>
+    <eventsource><![CDATA[3]]></eventsource>
+    <phase><![CDATA[problem]]></phase>
+    <graphs><![CDATA[False]]></graphs>
+    <eventobject><![CDATA[{EVENT.OBJECT}]]></eventobject>
+    <host><![CDATA[{HOST.HOST}]]></host>
+    <hostid><![CDATA[{HOST.ID}]]></hostid>
+    <ip><![CDATA[{HOST.IP}]]></ip>
+    <proxy><![CDATA[{PROXY.NAME}]]></proxy>
+    <item_name><![CDATA[{ITEM.NAME}]]></item_name>
+    <item_key><![CDATA[{ITEM.KEY}]]></item_key>
+    <item_state><![CDATA[{ITEM.STATE}]]></item_state>
+    <item_error><![CDATA[{ITEM.STATE.ERROR}]]></item_error>
+    <trigger_name><![CDATA[{TRIGGER.NAME}]]></trigger_name>
+    <triggerid><![CDATA[{TRIGGER.ID}]]></triggerid>
+    <trigger_state><![CDATA[{TRIGGER.STATE}]]></trigger_state>
+    <trigger_error><![CDATA[{TRIGGER.STATE.ERROR}]]></trigger_error>
+    <lld_name><![CDATA[{LLDRULE.NAME}]]></lld_name>
+    <lld_key><![CDATA[{LLDRULE.KEY}]]></lld_key>
+    <lld_state><![CDATA[{LLDRULE.STATE}]]></lld_state>
+    <lld_error><![CDATA[{LLDRULE.STATE.ERROR}]]></lld_error>
+    <eventid><![CDATA[{EVENT.ID}]]></eventid>
+    <actionid><![CDATA[{ACTION.ID}]]></actionid>
+    <action><![CDATA[{ACTION.NAME}]]></action>
+    <date><![CDATA[{EVENT.DATE}]]></date>
+    <time><![CDATA[{EVENT.TIME}]]></time>
+    <eventname><![CDATA[{EVENT.NAME}]]></eventname>
+  </settings>
+</root>

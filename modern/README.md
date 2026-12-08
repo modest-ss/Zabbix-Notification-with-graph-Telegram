@@ -37,7 +37,7 @@ sudo -u zabbix /usr/lib/zabbix/alertscripts/znt-modern.sh YOUR_CHAT_ID 'Test' 'T
 4. Users → Media: тип `ZNT Modern`, Send to — числовой Chat ID; для темы форума `-100...:123`. Убедитесь, что бот имеет право писать в чат и отправлять медиа.
 5. В Trigger actions выберите отправку этому пользователю через `ZNT Modern` для Problem/Recovery/Update. Исходный Telegram Media Type не удаляйте. Включайте только один тип в рабочей Action после теста, иначе будут дубли.
 
-Скрипт поддерживает обычные триггерные события, сетевое обнаружение и авторегистрацию. Настройки XML `graphs`, `graphs_period`, ID элементов (до 4), теги, ссылки и `ZNTSettings` совместимы с документированным подмножеством старого формата. Поддерживаются числовые ID, а не поиск пользователя Telegram по имени.
+Скрипт поддерживает все пять стандартных источников событий Actions: триггеры, сетевое обнаружение, авторегистрацию, внутренние события (включая LLD) и сервисы. Настройки XML `graphs`, `graphs_period`, ID элементов (до 4), теги, ссылки и `ZNTSettings` совместимы с документированным подмножеством старого формата. Поддерживаются числовые ID, а не поиск пользователя Telegram по имени.
 Обогащение API ограничено ориентировочно 15 секундами; если ваш Zabbix прерывает скрипт раньше, проверьте тайм-ауты и тестируйте при реальной нагрузке. При недоступном API отправляется основное сообщение без части статистики.
 
 ## Авторегистрация и сетевое обнаружение
@@ -53,7 +53,27 @@ sudo -u zabbix /usr/lib/zabbix/alertscripts/znt-modern.sh YOUR_CHAT_ID 'Test' 'T
 
 Для новых типов используется собственная таблица Rich Message и цветной HTML-виджет в личном чате; обычный текст сохраняется при отказе Rich API. Авторегистрация — фиолетовый акцент, обнаружение — бирюзовый либо UP/DOWN по статусу. В группе отправляется Rich Message без виджета. Метаданные агента выводятся в основном сообщении, не в виджете; удалите поле `metadata` из шаблона, если там конфиденциальные данные. Для Discovery в таблице сервисные поля выводятся только для сервисного события (или если тип объекта не определён). Ссылки ведут к результатам обнаружения либо поиску узла; узел ещё может отсутствовать. Триггерная история, SLA и графики не запрашиваются и не выдумываются. Теги `#autoregistration`, `#discovery`, `#eid_...`, `#aid_...` помогают искать события. Триггерные теги ZNTSettings для этих типов не обязательны: используется режим из JSON.
 
-Документация: [Actions](https://www.zabbix.com/documentation/current/en/manual/config/notifications/action), [макросы](https://www.zabbix.com/documentation/current/en/manual/appendix/macros/supported_by_location). Низкоуровневое LLD — отдельный механизм, не покрытый этими шаблонами.
+Документация: [Actions](https://www.zabbix.com/documentation/current/en/manual/config/notifications/action), [макросы](https://www.zabbix.com/documentation/current/en/manual/appendix/macros/supported_by_location). Низкоуровневое LLD обрабатывается через внутренние события, описанные ниже.
+
+## Внутренние события и сервисы
+
+Тот же Media Type `ZNT Modern`. Добавьте пять Message templates:
+
+| Тип в Zabbix | Тема | Тело |
+|---|---|---|
+| Internal problem | `🟠 Внутренняя ошибка · {EVENT.NAME}` | `actions-internal-problem.example` |
+| Internal problem recovery | `🟢 Внутреннее восстановление · {EVENT.NAME}` | `actions-internal-recovery.example` |
+| Service | `🔴 Сервис · {SERVICE.NAME}` | `actions-service-problem.example` |
+| Service recovery | `🟢 Сервис восстановлен · {SERVICE.NAME}` | `actions-service-recovery.example` |
+| Service update | `🔵 Сервис изменён · {SERVICE.NAME}` | `actions-service-update.example` |
+
+В Alerts → Actions настройте Internal actions (Operations и Recovery operations) и Service actions (Operations, Recovery operations, Update operations). Выберите Send message через прежний Media Type. Внутренние события: задайте условия Event type для Item unsupported, LLD rule unsupported, Trigger unknown. Восстановление поступает через Recovery operations. Один общий шаблон для внутренних событий выбирает поля по EVENT.OBJECT; неподдерживаемые для данного объекта макросы пропускаются. Если версия Zabbix не разрешает макросы в стандартном шаблоне, задайте то же тело как Custom message в соответствующей операции.
+
+Внутреннее уведомление показывает узел, объект, его состояние, причину ошибки (если она доступна), время и длительность восстановления. События сервисов показывают имя и ID сервиса, состояние события, важность, первопричины, время изменения или восстановления. Длинные причины/описания остаются в Rich Message, компактный HTML-виджет показывает краткие поля; classic — резервный текст с ограничением длины. Ссылки ведут в Zabbix к узлу/последним данным или сервису. Не запрашиваются числовые метрики и не рисуются выдуманные графики; SLA сервиса не вычисляется. Сохраняются текущая палитра и логика доставки.
+
+Все пять источников Actions (Trigger, Discovery, Autoregistration, Internal, Service) покрыты, всего десять типов Message templates. LLD здесь означает ошибку/восстановление правила, а не уведомление о каждом созданном/удалённом обнаруженном элементе: для последних нет отдельного штатного источника Actions. Для оповещений о конкретных обнаруженных ресурсах используйте триггеры из прототипов.
+
+Документация: [события](https://www.zabbix.com/documentation/current/en/manual/events), [макросы](https://www.zabbix.com/documentation/current/en/manual/appendix/macros/supported_by_location).
 
 ## Управление тегами
 
